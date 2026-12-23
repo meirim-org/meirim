@@ -374,6 +374,9 @@ const fetchIplan = iPlan =>
 			return buildPlan(iPlan, oldPlan)
 				// check if there is an update in the status of the plan and mark it for email update
 				.then(plan => {
+					if (plan === undefined) {
+						return;
+					}
 					if (
 						!oldPlan ||
 						oldPlan.get('data').STATION_DESC !==
@@ -381,9 +384,9 @@ const fetchIplan = iPlan =>
 					) {
 						plan.set('sent', oldPlan ? 1 : 0);
 					}
-					if (plan !== undefined) {
-						plan.save();
-					}
+					// wait for the save, so the job doesn't exit before it is done
+					// and save errors are caught below
+					return plan.save();
 				}).catch(e => {
 					Log.error('iplan exception', e);
 					return Promise.resolve();
