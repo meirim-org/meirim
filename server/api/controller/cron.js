@@ -2,7 +2,6 @@ const Bluebird = require('bluebird');
 const { map, max, take, omitBy, isNil, size, forEach, reverse } = require('lodash');
 const moment = require('moment');
 const Turf = require('turf');
-const axios = require('axios');
 const Config = require('../lib/config');
 const Log = require('../lib/log');
 const iplanApi = require('../lib/iplanApi');
@@ -560,11 +559,16 @@ const fillMPIDForMissingPlans = async () => {
 		if (!models || size(models) === 0)
 			return;
 		// Now querying the BlueLines API to see if there are MP_ID
-		const planNumbers = models.map((p)=>encodeURIComponent(p.attributes.PL_NUMBER));
+		// buildMavatURL encodes the whole query string, so only escape quotes here
+		const planNumbers = models.map((p)=> String(p.attributes.PL_NUMBER).replace(/'/g, '\'\''));
 		const seperateWithDelimiter = `'${planNumbers.join('\', \'')}'`;
-		const blueLinesQuery = iplanApi.buildMavatURL(1, columnsToFetch, `PL_NUMBER in (${seperateWithDelimiter})`, 'true');
-		const { data }= await axios.get(blueLinesQuery);
-		const plNumberToMpIDMap =  reverse(data.features).reduce((acc, curr)=>({ ...acc, [curr.attributes.PL_NUMBER]: curr.attributes.MP_ID }), {});
+		const blueLinesQuery = iplanApi.buildMavatURL(1, columnsToFetch, `PL_NUMBER in (${seperateWithDelimiter})`, 'false');
+		// throws on an error or HTML response, so plans are not wrongly marked NOT_FOUND
+		const data = await iplanApi.getArcgisJson(blueLinesQuery);
+		const plNumberToMpIDMap = reverse(data.features || []).reduce((acc, curr) => ({
+			...acc,
+			[iplanApi.getAttribute(curr.attributes, 'PL_NUMBER')]: iplanApi.getAttribute(curr.attributes, 'MP_ID')
+		}), {});
 		console.log(`Filling MP_ID found ${size(plNumberToMpIDMap)} ids out of ${limit}`);
 		
 		
