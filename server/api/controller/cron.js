@@ -453,7 +453,10 @@ const fetchPlanStatus = () => {
 								ps.attributes.status_description = ps.attributes.status_description.substr(0, 254);
 							}
 						});
-						const mostRecent = planStatuses.sort((statusA, statusB) => { Date.parse(statusB.attributes.date) - Date.parse(statusA.attributes.date); });
+						// newest first. statuses from the same day keep mavat's order, and
+						// statuses without a date go last
+						const statusTime = (planStatus) => Date.parse(planStatus.attributes.date) || 0;
+						const mostRecent = planStatuses.sort((statusA, statusB) => statusTime(statusB) - statusTime(statusA));
 						const now = moment().format('YYYY-MM-DD HH:mm:ss');
 						Log.info({
 							message: 'updating last_visited_status to:',
