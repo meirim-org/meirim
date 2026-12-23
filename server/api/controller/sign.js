@@ -4,6 +4,10 @@ const Person = require('../model/person');
 const Exception = require('../model/exception');
 const Log = require('../lib/log');
 const Email = require('../service/email');
+const { pick } = require('lodash');
+
+// fields a user may set when signing up. never status or admin
+const SIGN_UP_FIELDS = ['email', 'password', 'name', 'type', 'address', 'about_me', 'social_network_url'];
 
 class SignController extends Controller {
 	me (req) {
@@ -40,7 +44,7 @@ class SignController extends Controller {
 
 				// if there is a user but active, this will return an error
 				return this.model
-					.forge(req.body)
+					.forge(pick(req.body, SIGN_UP_FIELDS))
 					.save()
 					.then(async (person) => {
 						Log.debug('Person create success id:', person.get('id'));
