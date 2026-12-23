@@ -141,6 +141,8 @@ const fetch = (planUrl, fetchPlanInstruction = true) =>
 					page.close();
 					Log.error(e);
 					reject(e);
+					// stop here: the page is closed
+					return;
 				}
 
 				const bodyHTML = await page.evaluate(
@@ -202,6 +204,8 @@ const fetchPlanData = (planId) =>
 				} catch (e) {}
 
 				Log.error({ message: 'Mavat fetch error with puppeteer', error: e, innerHTML, planId});
+				// without this the promise never settles and the whole crawl hangs
+				reject(e);
 				// try {
 				// 	const jsonContent = await proxy.get(`https://mavat.iplan.gov.il/rest/api/SV4/1?mid=${planId}`);
 				// 	Log.info({ message: 'Mavat with proxy response', jsonContent })
@@ -210,8 +214,11 @@ const fetchPlanData = (planId) =>
 				// 	Log.error({ message: 'Mavat fetch error with proxy', error: e });
 				// 	reject(e);
 				// }
+			} finally {
+				// close the tab on success and failure, so tabs don't pile up
+				page.close().catch(() => {});
 			}
-		})();
+		})().catch(reject);
 	});
 
 

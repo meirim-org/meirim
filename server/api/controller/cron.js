@@ -79,10 +79,16 @@ const complete_mavat_data = () =>
 
 				return MavatAPI.getByPlan(plan)
 					.then(mavatData => {
+						if (!mavatData) {
+							Log.info({ message: 'no mavat data, skipping plan', id: plan.get('id') });
+							return;
+						}
 						Log.info({ message: 'Saving with mavat',data: JSON.stringify(mavatData) });
-						return Plan.setMavatData(plan, mavatData).then(Promise.all([plan.save(),
+						// setMavatData saves the plan itself; refresh area changes only
+						// after it finished, so the new areaChanges value is used
+						return Plan.setMavatData(plan, mavatData).then(() =>
 							PlanAreaChangesController.refreshPlanAreaChanges(plan.id, plan.attributes.areaChanges)
-						]));
+						);
 					})
 					.catch((e) => {
 						Log.error({ message: 'failure in complete_mavat_data', e, id: plan.get('id') });
@@ -392,6 +398,8 @@ const buildPlan = (iPlan, oldPlan) => {
 	return Plan.buildFromIPlan(iPlan, oldPlan).then(plan =>
 		MavatAPI.getByPlan(plan)
 			.then(async mavatData => {
+				// mavat could not be reached, keep the plan data from iplan
+				if (!mavatData) return plan;
 				const retPlan = await Plan.setMavatData(plan, mavatData);
 				await PlanAreaChangesController.refreshPlanAreaChanges(plan.id, plan.attributes.areaChanges);
 				return retPlan;
