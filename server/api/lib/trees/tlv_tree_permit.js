@@ -111,7 +111,7 @@ function processRawPermits(rawPermits) {
 				return permit;
 			}
 			catch (e) {
-				Log.error(`error in hod hasharon parse row, ignoring: ${raw[STREET_NAME]}`, e.message);
+				Log.error(`error in Tel Aviv parse row, ignoring: ${raw[STREET_NAME]}`, e.message);
 				return null;
 			}
 		}
