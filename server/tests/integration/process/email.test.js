@@ -11,9 +11,9 @@ const cronController = require('../../../api/controller/cron');
 const planModel = require('../../../api/model/plan');
 const { fakeEmailVerification } = require('../../utils');
 const planPersonModel = require('../../../api/model/plan_person');
-const puppeteerBrowser = require('puppeteer/lib/cjs/puppeteer/common/Browser').Browser;
+const { CdpBrowser: puppeteerBrowser } = require('puppeteer');
 const requestPromise = require('request-promise');
-const { wait } = require('../../utils');
+const { mockMavatPlan, wait } = require('../../utils');
 
 describe('Emails', function() {
 
@@ -260,25 +260,10 @@ describe('Emails', function() {
 		planPersonModel.subscribe (secondPerson.id, secondIPlanDb.id);
 	
 		// first plan return status data
-		const newMavatScope = nock('https://mavat.iplan.gov.il', { allowUnmocked: true })
-			.persist()
-			.get('/rest/api/SV4/1/?mid=5000878739')
-		// actual reply copied from a browser performing the API response
-			.replyWithFile(
-				200,
-				`${__dirname}/files/new_mavat_plan_json_page.html`,
-				{ 'Content-Type': 'text/html' }
-			);
+		const newMavatScope = mockMavatPlan(nock('https://mavat.iplan.gov.il', { allowUnmocked: true }).persist(), '5000878739', `${__dirname}/files/new_mavat_plan_json_page.html`);
 
 		// second plan return status data
-		const newMavatScopeNotDone = nock('https://mavat.iplan.gov.il', { allowUnmocked: true })
-			.get('/rest/api/SV4/1/?mid=1005184392')
-		// actual reply copied from a browser performing the API response
-			.replyWithFile(
-				200,
-				`${__dirname}/files/new_mavat_plan_json_page_start.html`,
-				{ 'Content-Type': 'text/html' }
-			);
+		const newMavatScopeNotDone = mockMavatPlan(nock('https://mavat.iplan.gov.il', { allowUnmocked: true }), '1005184392', `${__dirname}/files/new_mavat_plan_json_page_start.html`);
 
 		// run get plan status
 		await cronController.fetchPlanStatus();
