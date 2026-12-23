@@ -140,24 +140,25 @@ const sendPlanningAlerts = () => {
 					centroid.geometry.coordinates[0]
 				)
 			]).then(([users, planStaticMap]) => {
+				const planUsers = (users && users[0]) || [];
 				Log.debug(
 					'Got',
-					users[0].length,
+					planUsers.length,
 					'users for plan',
 					unsentPlan.get('id')
 				);
 
-				if (!users[0] || !users[0].length) {
+				if (!planUsers.length) {
 					return {
 						plan_id: unsentPlan.get('id'),
 						users: 0
 					};
 				}
-				return Bluebird.mapSeries(users[0], user =>
+				return Bluebird.mapSeries(planUsers, user =>
 					Email.newPlanAlert(user, unsentPlan, planStaticMap)
 				).then(() => ({
 					plan_id: unsentPlan.get('id'),
-					users: users.length
+					users: planUsers.length
 				}));
 			});
 		})
