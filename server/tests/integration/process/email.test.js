@@ -369,7 +369,7 @@ describe('Emails', function() {
 		return {
 			body: {
 				email: userEmail,
-				password: '1234',
+				password: '123456',
 				status: 0,
 				name: 'my name',
 				type: '0'
