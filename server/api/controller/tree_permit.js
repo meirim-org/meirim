@@ -33,8 +33,9 @@ class TreePermitController extends Controller {
 		];
 
 		const where = {};
-		// First order by days to permit start date for permits that are still applyable for public objection, then all the rest
-		const orderByRaw = [Knex.raw('case when datediff(current_date(), tree_permit.last_date_to_objection) > -1 then datediff(current_date(), tree_permit.last_date_to_objection) else -1 end asc, last_date_to_objection asc, id ')];
+		// First permits that are still open for public objection (including their last day), by deadline.
+		// then all the rest, with the most recent deadline first
+		const orderByRaw = [Knex.raw('case when datediff(current_date(), tree_permit.last_date_to_objection) > 0 then datediff(current_date(), tree_permit.last_date_to_objection) else -1 end asc, last_date_to_objection asc, id ')];
 
 		if (query.PLACE) {
 			where.PLACE = query.PLACE.split(',');
