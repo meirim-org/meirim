@@ -9,8 +9,7 @@ runAndReport({
 	func: () => {
 		return controller.iplan().then(async () => {
 			Log.info('iplan completed');
-		})
-			.finally(() => process.exit());
+		});
 	}, name: 'iplan'
 });
 

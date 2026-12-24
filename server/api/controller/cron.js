@@ -27,15 +27,18 @@ const iplan = (limit = -1) =>
 		.getBlueLines()
 		.then(iPlans => {
 			report({ metricName: 'iplane.bluelines.count', value: iPlans.length });
-			
+
+			// getBlueLines logs its errors and returns an empty list
+			if (!iPlans.length) {
+				throw new Error('no plans were fetched from iplan');
+			}
+
 			// limit blue lines found so we output only *limit* plans
 			if (limit > -1) {
 				iPlans.splice(limit);
 			}
 
 			return Bluebird.mapSeries(iPlans, iPlan => fetchIplan(iPlan));
-		}).catch(e => {
-			Log.error('Error fetching new plans', e);
 		});
 
 const fix_geodata = () => {

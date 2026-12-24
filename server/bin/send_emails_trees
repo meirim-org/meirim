@@ -11,7 +11,6 @@ const { runAndReport } = require('../metrics')
 runAndReport({ func: () => {
   return Email.init()
   .then(() => controller.sendTreeAlerts())
-  .then(() => Log.info('sendTreeAlerts completed'))
-  .finally(() => process.exit());
+  .then(() => Log.info('sendTreeAlerts completed'));
 }, name: "send_emails_trees" })
 
