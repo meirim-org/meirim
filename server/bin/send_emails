@@ -21,7 +21,6 @@ async function handleMonitor() {
 runAndReport({ func: () => {
   return Email.init()
   .then(() => controller.sendPlanningAlerts())
-  .then(() => Log.info('sendPlanningAlerts completed'))
-  .finally(() => process.exit());
+  .then(() => Log.info('sendPlanningAlerts completed'));
 }, name: "send_emails"})
 
