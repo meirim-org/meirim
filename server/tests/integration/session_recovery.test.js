@@ -6,8 +6,25 @@ const path = require('path');
 const readline = require('readline');
 const axios = require('axios');
 const config = require('config');
+const { mockDatabase } = require('../mock');
+const { Knex } = require('../../api/service/database');
+const Person = require('../../api/model/person');
 
 describe('API startup with the database offline', function () {
+	const tables = ['person', 'alert'];
+	const credentials = { email: 'test@meirim.org', password: '123456' };
+
+	beforeEach(async function () {
+		// the API creates the sessions table by itself
+		await mockDatabase.dropTables(['sessions', ...tables]);
+		await mockDatabase.createTables(tables);
+		await Person.forge({ ...credentials, name: 'test', type: '0', status: 1 }).save();
+	});
+
+	afterEach(async function () {
+		await mockDatabase.dropTables(['sessions', ...tables]);
+	});
+
 	it('recovers readiness and completes /api/me in the same process', async function () {
 		this.timeout(30000);
 		const database = config.get('test.database.connection');
@@ -75,10 +92,16 @@ describe('API startup with the database offline', function () {
 			const response = await http.get('/api/me');
 			assert.strictEqual(response.status, 403);
 			assert.strictEqual(response.data.data, 'Must be logged in');
-			const cookie = response.headers['set-cookie'][0].split(';')[0];
+			assert.strictEqual(response.headers['set-cookie'], undefined, 'anonymous visitors should not get a cookie');
+			assert.strictEqual((await Knex('sessions')).length, 0, 'anonymous visitors should not be stored');
+
+			const signedIn = await http.post('/api/sign/in', credentials);
+			assert.strictEqual(signedIn.status, 200);
+			assert.strictEqual((await Knex('sessions')).length, 1, 'signed-in people should be stored');
+			const cookie = signedIn.headers['set-cookie'][0].split(';')[0];
 			const returning = await http.get('/api/me', { headers: { Cookie: cookie } });
-			assert.strictEqual(returning.status, 403);
-			assert.strictEqual(returning.headers['set-cookie'], undefined, 'the saved session should be reused');
+			assert.strictEqual(returning.status, 200, 'the saved session should be reused');
+			assert.strictEqual(returning.data.me.name, 'test');
 		} finally {
 			if (api.exitCode === null && api.signalCode === null) {
 				const exited = once(api, 'exit');
