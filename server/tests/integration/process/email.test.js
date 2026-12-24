@@ -9,11 +9,12 @@ const signController = require('../../../api/controller/sign');
 const alertController = require('../../../api/controller/alert');
 const cronController = require('../../../api/controller/cron');
 const planModel = require('../../../api/model/plan');
+const { geocoder } = require('../../../api/service/geocoder');
 const { fakeEmailVerification } = require('../../utils');
 const planPersonModel = require('../../../api/model/plan_person');
-const puppeteerBrowser = require('puppeteer/lib/cjs/puppeteer/common/Browser').Browser;
+const { CdpBrowser: puppeteerBrowser } = require('puppeteer');
 const requestPromise = require('request-promise');
-const { wait } = require('../../utils');
+const { mockMavatPlan, wait } = require('../../utils');
 
 describe('Emails', function() {
 
@@ -139,9 +140,16 @@ describe('Emails', function() {
 		// activate the second user so it can recieve plan notifications
 		await activateUser(secondUserReq);
 
-		// NOTE: geocoder responses are not mocked for now. if in the 
-		// future the service returns inconsistent responses or becomes 
-		// unreliable this can be changed
+		// use fixed locations, since the real geocoder's answers change over time.
+		// each alert covers 1km around its address: the first one includes plans
+		// 2 and 4, the second one includes plans 3 and 4, and neither includes plan 1
+		const alertLocations = {
+			'מואב 59 ערד': { latitude: 31.2613, longitude: 35.2250 },
+			'קניון ערד': { latitude: 31.2600, longitude: 35.2090 }
+		};
+		sinonSandbox.stub(geocoder, 'geocode').callsFake(async (address) => [
+			{ ...alertLocations[address], formattedAddress: address }
+		]);
 
 		// set up an alert for the first user
 		const firstUserAlertReq = createUserAlertReq('מואב 59 ערד', firstUserReq.session.person.attributes);
@@ -260,25 +268,10 @@ describe('Emails', function() {
 		planPersonModel.subscribe (secondPerson.id, secondIPlanDb.id);
 	
 		// first plan return status data
-		const newMavatScope = nock('https://mavat.iplan.gov.il', { allowUnmocked: true })
-			.persist()
-			.get('/rest/api/SV4/1/?mid=5000878739')
-		// actual reply copied from a browser performing the API response
-			.replyWithFile(
-				200,
-				`${__dirname}/files/new_mavat_plan_json_page.html`,
-				{ 'Content-Type': 'text/html' }
-			);
+		const newMavatScope = mockMavatPlan(nock('https://mavat.iplan.gov.il', { allowUnmocked: true }).persist(), '5000878739', `${__dirname}/files/new_mavat_plan_json_page.html`);
 
 		// second plan return status data
-		const newMavatScopeNotDone = nock('https://mavat.iplan.gov.il', { allowUnmocked: true })
-			.get('/rest/api/SV4/1/?mid=1005184392')
-		// actual reply copied from a browser performing the API response
-			.replyWithFile(
-				200,
-				`${__dirname}/files/new_mavat_plan_json_page_start.html`,
-				{ 'Content-Type': 'text/html' }
-			);
+		const newMavatScopeNotDone = mockMavatPlan(nock('https://mavat.iplan.gov.il', { allowUnmocked: true }), '1005184392', `${__dirname}/files/new_mavat_plan_json_page_start.html`);
 
 		// run get plan status
 		await cronController.fetchPlanStatus();
@@ -369,7 +362,7 @@ describe('Emails', function() {
 		return {
 			body: {
 				email: userEmail,
-				password: '1234',
+				password: '123456',
 				status: 0,
 				name: 'my name',
 				type: '0'

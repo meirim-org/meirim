@@ -105,6 +105,11 @@ class Controller {
 			})
 			.then((fetchedModel) => {
 				Log.debug(this.tableName, 'read success', fetchedModel.get('id'));
+				// plan links only exist for plans. other models (tree permits,
+				// alerts...) would get the links of the plan with the same id
+				if (this.tableName !== 'plan') {
+					return fetchedModel;
+				}
 				return this.model
 					.query((qb) => {
 						qb.select('plan_links.*')

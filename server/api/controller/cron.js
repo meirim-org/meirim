@@ -2,7 +2,6 @@ const Bluebird = require('bluebird');
 const { map, max, take, omitBy, isNil, size, forEach, reverse } = require('lodash');
 const moment = require('moment');
 const Turf = require('turf');
-const axios = require('axios');
 const Config = require('../lib/config');
 const Log = require('../lib/log');
 const iplanApi = require('../lib/iplanApi');
@@ -79,10 +78,16 @@ const complete_mavat_data = () =>
 
 				return MavatAPI.getByPlan(plan)
 					.then(mavatData => {
+						if (!mavatData) {
+							Log.info({ message: 'no mavat data, skipping plan', id: plan.get('id') });
+							return;
+						}
 						Log.info({ message: 'Saving with mavat',data: JSON.stringify(mavatData) });
-						return Plan.setMavatData(plan, mavatData).then(Promise.all([plan.save(),
+						// setMavatData saves the plan itself; refresh area changes only
+						// after it finished, so the new areaChanges value is used
+						return Plan.setMavatData(plan, mavatData).then(() =>
 							PlanAreaChangesController.refreshPlanAreaChanges(plan.id, plan.attributes.areaChanges)
-						]));
+						);
 					})
 					.catch((e) => {
 						Log.error({ message: 'failure in complete_mavat_data', e, id: plan.get('id') });
@@ -134,24 +139,25 @@ const sendPlanningAlerts = () => {
 					centroid.geometry.coordinates[0]
 				)
 			]).then(([users, planStaticMap]) => {
+				const planUsers = (users && users[0]) || [];
 				Log.debug(
 					'Got',
-					users[0].length,
+					planUsers.length,
 					'users for plan',
 					unsentPlan.get('id')
 				);
 
-				if (!users[0] || !users[0].length) {
+				if (!planUsers.length) {
 					return {
 						plan_id: unsentPlan.get('id'),
 						users: 0
 					};
 				}
-				return Bluebird.mapSeries(users[0], user =>
+				return Bluebird.mapSeries(planUsers, user =>
 					Email.newPlanAlert(user, unsentPlan, planStaticMap)
 				).then(() => ({
 					plan_id: unsentPlan.get('id'),
-					users: users.length
+					users: planUsers.length
 				}));
 			});
 		})
@@ -368,6 +374,9 @@ const fetchIplan = iPlan =>
 			return buildPlan(iPlan, oldPlan)
 				// check if there is an update in the status of the plan and mark it for email update
 				.then(plan => {
+					if (plan === undefined) {
+						return;
+					}
 					if (
 						!oldPlan ||
 						oldPlan.get('data').STATION_DESC !==
@@ -375,9 +384,9 @@ const fetchIplan = iPlan =>
 					) {
 						plan.set('sent', oldPlan ? 1 : 0);
 					}
-					if (plan !== undefined) {
-						plan.save();
-					}
+					// wait for the save, so the job doesn't exit before it is done
+					// and save errors are caught below
+					return plan.save();
 				}).catch(e => {
 					Log.error('iplan exception', e);
 					return Promise.resolve();
@@ -392,6 +401,8 @@ const buildPlan = (iPlan, oldPlan) => {
 	return Plan.buildFromIPlan(iPlan, oldPlan).then(plan =>
 		MavatAPI.getByPlan(plan)
 			.then(async mavatData => {
+				// mavat could not be reached, keep the plan data from iplan
+				if (!mavatData) return plan;
 				const retPlan = await Plan.setMavatData(plan, mavatData);
 				await PlanAreaChangesController.refreshPlanAreaChanges(plan.id, plan.attributes.areaChanges);
 				return retPlan;
@@ -442,7 +453,10 @@ const fetchPlanStatus = () => {
 								ps.attributes.status_description = ps.attributes.status_description.substr(0, 254);
 							}
 						});
-						const mostRecent = planStatuses.sort((statusA, statusB) => { Date.parse(statusB.attributes.date) - Date.parse(statusA.attributes.date); });
+						// newest first. statuses from the same day keep mavat's order, and
+						// statuses without a date go last
+						const statusTime = (planStatus) => Date.parse(planStatus.attributes.date) || 0;
+						const mostRecent = planStatuses.sort((statusA, statusB) => statusTime(statusB) - statusTime(statusA));
 						const now = moment().format('YYYY-MM-DD HH:mm:ss');
 						Log.info({
 							message: 'updating last_visited_status to:',
@@ -548,11 +562,16 @@ const fillMPIDForMissingPlans = async () => {
 		if (!models || size(models) === 0)
 			return;
 		// Now querying the BlueLines API to see if there are MP_ID
-		const planNumbers = models.map((p)=>encodeURIComponent(p.attributes.PL_NUMBER));
+		// buildMavatURL encodes the whole query string, so only escape quotes here
+		const planNumbers = models.map((p)=> String(p.attributes.PL_NUMBER).replace(/'/g, '\'\''));
 		const seperateWithDelimiter = `'${planNumbers.join('\', \'')}'`;
-		const blueLinesQuery = iplanApi.buildMavatURL(1, columnsToFetch, `PL_NUMBER in (${seperateWithDelimiter})`, 'true');
-		const { data }= await axios.get(blueLinesQuery);
-		const plNumberToMpIDMap =  reverse(data.features).reduce((acc, curr)=>({ ...acc, [curr.attributes.PL_NUMBER]: curr.attributes.MP_ID }), {});
+		const blueLinesQuery = iplanApi.buildMavatURL(1, columnsToFetch, `PL_NUMBER in (${seperateWithDelimiter})`, 'false');
+		// throws on an error or HTML response, so plans are not wrongly marked NOT_FOUND
+		const data = await iplanApi.getArcgisJson(blueLinesQuery);
+		const plNumberToMpIDMap = reverse(data.features || []).reduce((acc, curr) => ({
+			...acc,
+			[iplanApi.getAttribute(curr.attributes, 'PL_NUMBER')]: iplanApi.getAttribute(curr.attributes, 'MP_ID')
+		}), {});
 		console.log(`Filling MP_ID found ${size(plNumberToMpIDMap)} ids out of ${limit}`);
 		
 		

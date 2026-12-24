@@ -144,7 +144,8 @@ describe('Plan controller', function() {
 		expect(normalBrowsePlans.models[1].attributes.PL_NUMBER).to.eql('2-2');
 		expect(normalBrowsePlans.models[2].attributes.PL_NUMBER).to.eql('1-1');
 
-		// distance point browse returns plans at maximum distance from point
+		// distance point browse returns plans at maximum distance from point.
+		// distances are measured from the center of each plan
 		const req5 = {
 			session: {
 				person: {
@@ -159,11 +160,11 @@ describe('Plan controller', function() {
 		const distanceBrowsePlans = await PlanController.browse(req5);
 		expect(distanceBrowsePlans.length).to.eql(3);
 		expect(distanceBrowsePlans.models[0].attributes.PL_NUMBER).to.eql('3-3');
-		expect(distanceBrowsePlans.models[0].attributes.distance).to.eql(295.0618794770306);
+		expect(distanceBrowsePlans.models[0].attributes.distance).to.be.closeTo(331.35, 0.01);
 		expect(distanceBrowsePlans.models[1].attributes.PL_NUMBER).to.eql('1-1');
-		expect(distanceBrowsePlans.models[1].attributes.distance).to.eql(638.9232364670195);
+		expect(distanceBrowsePlans.models[1].attributes.distance).to.be.closeTo(685.09, 0.01);
 		expect(distanceBrowsePlans.models[2].attributes.PL_NUMBER).to.eql('2-2');
-		expect(distanceBrowsePlans.models[2].attributes.distance).to.eql(1439.1654446476325);
+		expect(distanceBrowsePlans.models[2].attributes.distance).to.be.closeTo(1526.83, 0.01);
 
 		// distance point browse should not return geo-search-filtered plans
 		const firstPlan = await new Plan({PL_NUMBER: '1-1'}).fetch();
@@ -173,8 +174,8 @@ describe('Plan controller', function() {
 		const filteredDistanceBrowsePlans = await PlanController.browse(req5);
 		expect(filteredDistanceBrowsePlans.length).to.eql(2);
 		expect(filteredDistanceBrowsePlans.models[0].attributes.PL_NUMBER).to.eql('3-3');
-		expect(filteredDistanceBrowsePlans.models[0].attributes.distance).to.eql(295.0618794770306);
+		expect(filteredDistanceBrowsePlans.models[0].attributes.distance).to.be.closeTo(331.35, 0.01);
 		expect(filteredDistanceBrowsePlans.models[1].attributes.PL_NUMBER).to.eql('2-2');
-		expect(filteredDistanceBrowsePlans.models[1].attributes.distance).to.eql(1439.1654446476325);
+		expect(filteredDistanceBrowsePlans.models[1].attributes.distance).to.be.closeTo(1526.83, 0.01);
 	});
 });

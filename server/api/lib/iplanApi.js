@@ -63,14 +63,67 @@ const options = {
 const EPSG3857 =
 	'+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +wktext  +no_defs';
 
-// TODO: save the links of the new website and the old website
-//const buildMavatURL = (serviceId, fieldsToFill, whereClause, return_geom)
-const buildMavatURL = () => {
-	// return `${BASE_AGS_URL}/${serviceId}/query?f=json&outFields=${fieldsToFill.join(
-	// 	','
-	// )}&returnGeometry=${return_geom}&where=${whereClause}&outSR=3857`;
+const BLUE_LINES_FIELDS = [
+	'objectid',
+	'shape',
+	'plan_county_name',
+	'entity_subtype_desc',
+	'pl_number',
+	'pl_name',
+	'pl_url',
+	'mp_id'
+];
 
-	return 'https://ags.iplan.gov.il/arcgisiplan/rest/services/PlanningPublic/Xplan/MapServer/1/query?f=json&outFields=objectid,shape,plan_county_name,entity_subtype_desc,pl_number,pl_name,pl_url,mp_id&returnGeometry=true&where=objectid%3E0&outSR=3857';
+// max number of pages to fetch, as a safety net against endless loops
+const MAX_BLUE_LINES_PAGES = 1000;
+
+// how long to wait before each retry of a failed page, in milliseconds.
+// iplan has temporary errors, and one missing page fails the whole crawl
+const BLUE_LINES_RETRY_DELAYS = [5000, 15000, 30000];
+
+// TODO: save the links of the new website and the old website
+const buildMavatURL = (
+	serviceId = 1,
+	fieldsToFill = BLUE_LINES_FIELDS,
+	whereClause = 'objectid>0',
+	returnGeometry = 'true',
+	resultOffset
+) => {
+	const params = new URLSearchParams({
+		f: 'json',
+		outFields: fieldsToFill.join(','),
+		returnGeometry: String(returnGeometry),
+		where: whereClause,
+		outSR: '3857'
+	});
+	if (resultOffset !== undefined) {
+		// ArcGIS returns at most maxRecordCount features per request,
+		// so results must be paged with a stable order
+		params.set('orderByFields', 'objectid');
+		params.set('resultOffset', String(resultOffset));
+	}
+	return `${BASE_AGS_URL}/${serviceId}/query?${params.toString()}`;
+};
+
+// gov.il servers answer blocked or unknown requests with an HTML error page
+// and a 200 status, so make sure we actually got ArcGIS JSON back
+const getArcgisJson = async (url) => {
+	const response = await axios.get(url, options);
+	const { data } = response;
+	if (!data || typeof data !== 'object') {
+		throw new Error(`iplan returned a non-JSON response (${String(data).slice(0, 100)})`);
+	}
+	if (data.error) {
+		throw new Error(`iplan returned an error: ${JSON.stringify(data.error)}`);
+	}
+	return data;
+};
+
+// case-insensitive attribute read, since iplan field names are lowercase
+const getAttribute = (attributes, name) => {
+	if (!attributes) return undefined;
+	const key = Object.keys(attributes).find(k => k.toLowerCase() === name.toLowerCase());
+	return key === undefined ? undefined : attributes[key];
 };
 
 
@@ -80,15 +133,55 @@ const getPlanMPID = (planUrl) => {
 	if (res && res.length > 0) return res[1];
 };
 
+const getBlueLinesPage = async (url) => {
+	for (const delay of BLUE_LINES_RETRY_DELAYS) {
+		try {
+			return await getArcgisJson(url);
+		} catch (error) {
+			Log.warn(`blue lines page failed, retrying in ${delay / 1000} seconds: ${error.message}`);
+			await Bluebird.delay(delay);
+		}
+	}
+	return getArcgisJson(url);
+};
+
 const getBlueLines = async () => {
 	// we need MP_ID field to know the id in the new mavat website.
 	// xplan doesn't have MP_ID in the polygons API (service id of 0)
 	// so we query the centroid API (service id of 1) as well in order to get MP_ID.
-	const urlWithPolygons = buildMavatURL();
-	Log.info(`urlWithPolygons: ${urlWithPolygons}`);
 	try {
-		const responseWithPolygons = await axios.get(urlWithPolygons, options);
-		const geojson = GeoJSON.fromEsri(responseWithPolygons.data, {});
+		const esriFeatures = [];
+		let firstPage;
+		let firstObjectIdOfPreviousPage;
+
+		for (let page = 0; page < MAX_BLUE_LINES_PAGES; page++) {
+			const url = buildMavatURL(1, BLUE_LINES_FIELDS, 'objectid>0', 'true', esriFeatures.length);
+			Log.info(`blue lines page ${page}: ${url}`);
+			const data = await getBlueLinesPage(url);
+			const features = data.features || [];
+
+			if (page === 0) {
+				firstPage = data;
+			}
+
+			// a server without pagination support ignores resultOffset and
+			// returns the first page again. stop instead of looping forever
+			const firstObjectId = features.length ? getAttribute(features[0].attributes, 'objectid') : undefined;
+			if (page > 0 && firstObjectId !== undefined && firstObjectId === firstObjectIdOfPreviousPage) {
+				Log.error('iplan ignored resultOffset, blue lines list is incomplete', { fetched: esriFeatures.length });
+				break;
+			}
+			firstObjectIdOfPreviousPage = firstObjectId;
+
+			esriFeatures.push(...features);
+
+			if (!data.exceededTransferLimit || features.length === 0) {
+				break;
+			}
+		}
+
+		// same shape as a single response (fields, geometryType...), with all pages' features
+		const geojson = GeoJSON.fromEsri(Object.assign({}, firstPage, { features: esriFeatures }), {});
 		Log.info('mavat plans', { plans: geojson.features.length });
 
 		// Need to populate all plans with their MP_ID
@@ -128,5 +221,7 @@ const getPlanningCouncils = () => {
 module.exports = {
 	getBlueLines,
 	getPlanningCouncils,
-	buildMavatURL
+	buildMavatURL,
+	getArcgisJson,
+	getAttribute
 };

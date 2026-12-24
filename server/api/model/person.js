@@ -121,7 +121,7 @@ class Person extends BaseModel {
 			return false;
 		}
 		const password = model.get('password');
-		if (password.lenth <= passwordLength) {
+		if (typeof password !== 'string' || password.length < passwordLength) {
 			throw new Exception.BadRequest(
 				`Password must be at least ${passwordLength} charcters`
 			);

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+const { unescape } = require('lodash');
 const sinon = require('sinon');
 
 const delay = duration => new Promise(resolve => setTimeout(resolve, duration));
@@ -29,4 +30,18 @@ exports.createTempFile = fileName => {
 			resolve(fileStream);
 		});
 	});
+};
+
+// mock what happens when a plan is fetched from mavat: the plan page is opened,
+// and the page then requests the plan's data from mavat's api
+exports.mockMavatPlan = (nockScope, mavatId, responseFile) => {
+	// response files were saved from a browser, which wraps the json with html
+	const [, escapedJson] = fs.readFileSync(responseFile, 'utf8').match(/<pre[^>]*>([\s\S]*)<\/pre>/);
+	const apiPath = `/rest/api/SV4/1?mid=${mavatId}`;
+
+	return nockScope
+		.get(`/SV4/1/${mavatId}/310`)
+		.reply(200, `<html><body><script>fetch('${apiPath}')</script></body></html>`, { 'Content-Type': 'text/html' })
+		.get(apiPath)
+		.reply(200, unescape(escapedJson), { 'Content-Type': 'application/json' });
 };
