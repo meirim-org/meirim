@@ -77,6 +77,10 @@ const BLUE_LINES_FIELDS = [
 // max number of pages to fetch, as a safety net against endless loops
 const MAX_BLUE_LINES_PAGES = 1000;
 
+// how long to wait before each retry of a failed page, in milliseconds.
+// iplan has temporary errors, and one missing page fails the whole crawl
+const BLUE_LINES_RETRY_DELAYS = [5000, 15000, 30000];
+
 // TODO: save the links of the new website and the old website
 const buildMavatURL = (
 	serviceId = 1,
@@ -129,6 +133,18 @@ const getPlanMPID = (planUrl) => {
 	if (res && res.length > 0) return res[1];
 };
 
+const getBlueLinesPage = async (url) => {
+	for (const delay of BLUE_LINES_RETRY_DELAYS) {
+		try {
+			return await getArcgisJson(url);
+		} catch (error) {
+			Log.warn(`blue lines page failed, retrying in ${delay / 1000} seconds: ${error.message}`);
+			await Bluebird.delay(delay);
+		}
+	}
+	return getArcgisJson(url);
+};
+
 const getBlueLines = async () => {
 	// we need MP_ID field to know the id in the new mavat website.
 	// xplan doesn't have MP_ID in the polygons API (service id of 0)
@@ -141,7 +157,7 @@ const getBlueLines = async () => {
 		for (let page = 0; page < MAX_BLUE_LINES_PAGES; page++) {
 			const url = buildMavatURL(1, BLUE_LINES_FIELDS, 'objectid>0', 'true', esriFeatures.length);
 			Log.info(`blue lines page ${page}: ${url}`);
-			const data = await getArcgisJson(url);
+			const data = await getBlueLinesPage(url);
 			const features = data.features || [];
 
 			if (page === 0) {
