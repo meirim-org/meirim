@@ -9,6 +9,7 @@ const signController = require('../../../api/controller/sign');
 const alertController = require('../../../api/controller/alert');
 const cronController = require('../../../api/controller/cron');
 const planModel = require('../../../api/model/plan');
+const { geocoder } = require('../../../api/service/geocoder');
 const { fakeEmailVerification } = require('../../utils');
 const planPersonModel = require('../../../api/model/plan_person');
 const { CdpBrowser: puppeteerBrowser } = require('puppeteer');
@@ -139,9 +140,16 @@ describe('Emails', function() {
 		// activate the second user so it can recieve plan notifications
 		await activateUser(secondUserReq);
 
-		// NOTE: geocoder responses are not mocked for now. if in the 
-		// future the service returns inconsistent responses or becomes 
-		// unreliable this can be changed
+		// use fixed locations, since the real geocoder's answers change over time.
+		// each alert covers 1km around its address: the first one includes plans
+		// 2 and 4, the second one includes plans 3 and 4, and neither includes plan 1
+		const alertLocations = {
+			'מואב 59 ערד': { latitude: 31.2613, longitude: 35.2250 },
+			'קניון ערד': { latitude: 31.2600, longitude: 35.2090 }
+		};
+		sinonSandbox.stub(geocoder, 'geocode').callsFake(async (address) => [
+			{ ...alertLocations[address], formattedAddress: address }
+		]);
 
 		// set up an alert for the first user
 		const firstUserAlertReq = createUserAlertReq('מואב 59 ערד', firstUserReq.session.person.attributes);
