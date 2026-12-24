@@ -8,6 +8,7 @@ const config = require('config')
 const sentryDsn = config.get('sentry_dsn')
 const logger = require('../api/lib/log')
 const { isHealthy } = require('../api/service/database')
+const Session = require('../api/lib/session');
 
 
 process.on('uncaughtException', function(err) {
@@ -38,8 +39,8 @@ if (sentryDsn != '') {
 }
 
 mainApp.use('/health', async (req, res) => {
-  const healthy = await isHealthy()
-  healthy ? res.sendStatus(200) : res.sendStatus(500)
+  const healthy = Session.isInitialized() && await isHealthy();
+  res.sendStatus(healthy ? 200 : 503);
 })
 
 mainApp.use('/version', (req, res) => {
