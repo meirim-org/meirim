@@ -30,7 +30,7 @@ if (config.get('general.trustProxy') !== null) {
 }
 
 app.use(compression());
-app.use(Session);
+app.use(Session.handle);
 app.use(cors);
 app.options('*', cors);
 app.use('/', json, urlencoded, routes);

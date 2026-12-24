@@ -20,10 +20,10 @@ BookshelfConnection.plugin(require('../lib/bookshelf-mysql-gis'));
 
 async function isHealthy() {
 	try {
-		await KnexConnection.raw("select 1")
+		await KnexConnection('sessions').select('sid').first();
 		return true
 	} catch(e) {
-		log.error({ message: "Knex is uhealthy", error: e, })
+		log.error({ message: 'Session table health check failed', error: e });
 		return false;
 	}
 
